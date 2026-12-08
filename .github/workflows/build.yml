@@ -1,0 +1,109 @@
+name: Build and Publish Docker Image
+
+on:
+  workflow_call:
+    outputs:
+      image_ref:
+        description: "Published image with digest"
+        value: ${{ jobs.build.outputs.image_ref }}
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    name: Build and Publish
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 15
+
+    outputs:
+      image_ref: ${{ steps.publish.outputs.image_ref }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Prepare Image Name
+        id: image
+        shell: bash
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "name=$IMAGE" >> "$GITHUB_OUTPUT"
+
+      - name: Build Docker Image
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}
+        run: |
+          docker build \
+            --build-arg APP_VERSION="$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            -t "$IMAGE:sha-$GITHUB_SHA" .
+
+      - name: Container Smoke Test
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}
+        run: |
+          set -e
+
+          docker run -d \
+            --name smoke-test \
+            -p 127.0.0.1:5000:5000 \
+            "$IMAGE:sha-$GITHUB_SHA"
+
+          trap 'docker rm -f smoke-test >/dev/null 2>&1 || true' EXIT
+
+          curl --fail \
+            --retry 15 \
+            --retry-delay 2 \
+            --retry-all-errors \
+            http://127.0.0.1:5000/health
+
+          curl --fail \
+            http://127.0.0.1:5000/api/info
+
+          curl --fail \
+            http://127.0.0.1:5000/api/add/10/20 |
+            jq -e '.result == 30'
+
+      - name: Login to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" |
+            docker login ghcr.io \
+              -u "$GITHUB_ACTOR" \
+              --password-stdin
+
+      - name: Push Image to GHCR
+        id: publish
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}
+        run: |
+          set -e
+
+          docker push "$IMAGE:sha-$GITHUB_SHA"
+
+          IMAGE_REF=$(docker image inspect \
+            --format '{{index .RepoDigests 0}}' \
+            "$IMAGE:sha-$GITHUB_SHA")
+
+          test -n "$IMAGE_REF"
+
+          echo "image_ref=$IMAGE_REF" >> "$GITHUB_OUTPUT"
+          echo "Published: $IMAGE_REF"
+
+          docker tag \
+            "$IMAGE:sha-$GITHUB_SHA" \
+            "$IMAGE:latest"
+
+          docker push "$IMAGE:latest"
+
+      - name: Logout
+        if: always()
+        run: docker logout ghcr.io
