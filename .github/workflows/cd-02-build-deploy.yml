@@ -36,7 +36,7 @@ jobs:
           docker run -d \
             --name cd-web \
             --restart unless-stopped \
-            -p 10.10.10.40:8102:80 \
+            -p 10.10.104.44:8102:80 \
             cd-web:v1
 
       - name: HTTP Health Check
@@ -46,7 +46,7 @@ jobs:
             --retry-connrefused \
             --retry-delay 2 \
             --max-time 5 \
-            http://10.10.10.40:8102/
+            http://10.10.104.44:8102/
 
       - name: Deployment Result
         run: |
