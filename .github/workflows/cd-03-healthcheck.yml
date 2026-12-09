@@ -41,7 +41,7 @@ jobs:
             --health-timeout=3s \
             --health-retries=3 \
             --health-start-period=5s \
-            -p 10.10.10.40:8103:80 \
+            -p 10.10.104.44:8103:80 \
             cd-health:v1
 
       - name: Wait for Healthy Status
@@ -68,7 +68,7 @@ jobs:
       - name: Verify External HTTP
         run: |
           curl -fsS --max-time 5 \
-            http://10.10.10.40:8103/
+            http://10.10.104.44:8103/
 
       - name: Health Information
         run: |
